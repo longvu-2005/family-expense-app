@@ -1,5 +1,6 @@
 const sql = require('mssql');
 require('dotenv').config();
+const { ensureTables } = require('./initTables');
 
 const config = {
     user: process.env.DB_USER,
@@ -14,8 +15,9 @@ const config = {
 
 const poolPromise = new sql.ConnectionPool(config)
     .connect()
-    .then(pool => {
+    .then(async pool => {
         console.log(`✅ Đã kết nối thành công tới SQL Server (${process.env.DB_NAME || 'FamilyExpenseDB'})!`);
+        await ensureTables(pool);
         return pool;
     })
     .catch(err => {

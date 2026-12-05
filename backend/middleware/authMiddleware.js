@@ -1,5 +1,7 @@
 const jwt = require('jsonwebtoken');
 
+const getJwtSecret = () => process.env.JWT_SECRET || 'ChuoiBiMatTuyetDoiCuaBan';
+
 const authMiddleware = (req, res, next) => {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
@@ -12,7 +14,7 @@ const authMiddleware = (req, res, next) => {
     }
 
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'ChuoiBiMatTuyetDoiCuaBan');
+        const decoded = jwt.verify(token, getJwtSecret());
         req.user = decoded;
         next();
     } catch (err) {
@@ -23,4 +25,27 @@ const authMiddleware = (req, res, next) => {
     }
 };
 
+/**
+ * Middleware xác thực tùy chọn: nếu có Bearer Token hợp lệ thì gắn req.user,
+ * nếu không có token vẫn cho đi tiếp để controller xử lý linh hoạt.
+ */
+const optionalAuthMiddleware = (req, res, next) => {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+
+    if (!token) {
+        return next();
+    }
+
+    try {
+        req.user = jwt.verify(token, getJwtSecret());
+    } catch {
+        req.user = null;
+    }
+
+    return next();
+};
+
 module.exports = authMiddleware;
+module.exports.authMiddleware = authMiddleware;
+module.exports.optionalAuthMiddleware = optionalAuthMiddleware;

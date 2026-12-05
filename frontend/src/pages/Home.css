@@ -19,18 +19,13 @@ html.dark .bg-mesh-gradient {
         radial-gradient(at 100% 100%, rgba(192, 132, 252, 0.12) 0px, transparent 50%);
 }
 
-/* Glassmorphism Cards */
+/* Glassmorphism Header (đồng bộ nền tối slate-950 / indigo với Home, Scanner và Dashboard) */
 .glass-nav {
-    background: rgba(255, 255, 255, 0.85);
+    background: rgba(2, 6, 23, 0.86);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
-    border-bottom: 1px solid rgba(2, 132, 199, 0.15);
-}
-
-[data-theme="dark"] .glass-nav,
-html.dark .glass-nav {
-    background: rgba(10, 15, 30, 0.82);
-    border-bottom: 1px solid rgba(168, 85, 247, 0.18);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 10px 30px rgba(2, 6, 23, 0.45);
 }
 
 .glass-card {

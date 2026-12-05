@@ -29,3 +29,13 @@ body {
   width: 100%;
   min-height: 100vh;
 }
+
+/* Dark Mode cho OpenStreetMap TileLayer (chỉ áp dụng lên lớp tile, giữ nguyên màu Marker & Popup) */
+.leaflet-dark-map .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+}
+
+.leaflet-dark-map .leaflet-marker-icon,
+.leaflet-dark-map .leaflet-popup {
+  filter: none;
+}

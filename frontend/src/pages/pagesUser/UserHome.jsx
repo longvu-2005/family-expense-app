@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import axios from "axios";
 import {
     Home,
     Users,
@@ -22,71 +23,49 @@ import {
     MoreHorizontal,
     Sparkles,
     Plus,
+    ChevronLeft,
     ChevronRight,
     ChevronDown,
     ShieldCheck,
     ScanLine,
     Cake,
     UserPlus,
+    UserCheck,
     Check,
     X,
-    TrendingUp,
+    XCircle,
     Clock,
     Globe,
-    FileText,
-    ArrowUpRight
+    ArrowUpRight,
+    Loader2,
+    MapPin
 } from "lucide-react";
 import MiniChatWidget from "../../components/MiniChatWidget";
 import ThemeToggle from "../../components/ThemeToggle";
+const GoogleMapExplorer = lazy(() => import("../../components/MapExplorer"));
 import "./UserHome.css";
 
-const initialPosts = [
-    {
-        id: 1,
-        name: "Mai Hoa",
-        avatar: "🌷",
-        time: "2 giờ trước",
-        text: "Cả nhà vừa có một bữa tối thật ngon tại nhà hàng! 🍽️ Cùng nhau quây quần ấm cúng là điều tuyệt vời nhất! 💗",
-        image: "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=85",
-        likes: 45,
-        comments: [
-            { id: 1, name: "Tuấn Anh", text: "Nhìn ngon và ấm cúng quá cả nhà ơi! ❤️" },
-            { id: 2, name: "Lan Phương", text: "Cuối tuần này cả nhà mình lại đi ăn tiếp nhé!" }
-        ],
-        liked: false
-    },
-    {
-        id: 2,
-        name: "Tuấn Anh",
-        avatar: "🏕️",
-        time: "4 giờ trước",
-        text: "Chuyến dã ngoại cuối tuần cùng gia đình thật nhiều năng lượng! 🏞️ Cảm ơn mọi người đã tạo nên những kỷ niệm đáng nhớ! ❤️",
-        image: "https://images.unsplash.com/photo-1472396961693-142e6e269027?auto=format&fit=crop&w=1200&q=85",
-        likes: 28,
-        comments: [
-            { id: 1, name: "Đức Minh", text: "Ảnh đẹp quá anh ơi, lần sau cho em đi với nhé!" }
-        ],
-        liked: false
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+const FEELING_OPTIONS = [
+    "😊 Vui vẻ",
+    "🍽️ Ăn ngon",
+    "🛍️ Mua sắm",
+    "💖 Hạnh phúc",
+    "🎉 Ăn mừng",
+    "☕ Thư giãn"
+];
+
+const resolveMediaUrl = (url) => {
+    if (!url) return "";
+    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:") || url.startsWith("blob:")) {
+        return url;
     }
-];
-
-const stories = [
-    { name: "Mai Hoa", image: "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=350&q=80", emoji: "🌸" },
-    { name: "Tuấn Anh", image: "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=350&q=80", emoji: "🏕️" },
-    { name: "Lan Phương", image: "https://images.unsplash.com/photo-1497250681960-ef046c08a56e?auto=format&fit=crop&w=350&q=80", emoji: "🌿" },
-    { name: "Hà My", image: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=350&q=80", emoji: "🌊" }
-];
-
-const friendsData = [
-    { id: 1, name: "Mai Hoa", avatar: "🌷", roleDesc: "Thành viên gia đình", online: true },
-    { id: 2, name: "Tuấn Anh", avatar: "🏕️", roleDesc: "Thành viên gia đình", online: true },
-    { id: 3, name: "Lan Phương", avatar: "👩🏻", roleDesc: "Thành viên gia đình", online: true },
-    { id: 4, name: "Hà My", avatar: "👩🏼", roleDesc: "Thành viên gia đình", online: false },
-    { id: 5, name: "Đức Minh", avatar: "🧔🏻", roleDesc: "Thành viên gia đình", online: true }
-];
+    return `${API_BASE}${url.startsWith("/") ? "" : "/"}${url}`;
+};
 
 const money = (value) =>
-    new Intl.NumberFormat("vi-VN").format(value) + "đ";
+    new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + "đ";
 
 function readUser() {
     try {
@@ -103,19 +82,61 @@ function readUser() {
 export default function UserHome({ user: userProp }) {
     const navigate = useNavigate();
     const currentUser = userProp || readUser();
+    const token = localStorage.getItem("token") || "";
+    const myUserId = Number(currentUser?.user_id || currentUser?.id || 0);
+
+    const authHeaders = useMemo(
+        () => (token ? { Authorization: `Bearer ${token}` } : {}),
+        [token]
+    );
 
     const [activeNav, setActiveNav] = useState("Trang chủ");
-    const [posts, setPosts] = useState(initialPosts);
-    const [postText, setPostText] = useState("");
-    const [postImage, setPostImage] = useState("");
-    const [selectedImage, setSelectedImage] = useState(null);
-    const [commentInputs, setCommentInputs] = useState({});
-    const [expandedComments, setExpandedComments] = useState({});
-    const [friendRequests, setFriendRequests] = useState([]);
     const [search, setSearch] = useState("");
     const [notice, setNotice] = useState("");
-    const [showComposer, setShowComposer] = useState(false);
     const [userDropdown, setUserDropdown] = useState(false);
+
+    // Dữ liệu thật từ SQL Server
+    const [posts, setPosts] = useState([]);
+    const [loadingPosts, setLoadingPosts] = useState(true);
+    const [stories, setStories] = useState([]);
+    const [friends, setFriends] = useState([]);
+    const [pendingRequests, setPendingRequests] = useState([]);
+    const [transactions, setTransactions] = useState([]);
+    const [activeGroupId, setActiveGroupId] = useState(null);
+
+    // Khung đăng bài
+    const [showComposer, setShowComposer] = useState(false);
+    const [postText, setPostText] = useState("");
+    const [postImage, setPostImage] = useState("");
+    const [selectedFile, setSelectedFile] = useState(null);
+    const [selectedPreview, setSelectedPreview] = useState("");
+    const [selectedFeeling, setSelectedFeeling] = useState("");
+    const [showFeelingPicker, setShowFeelingPicker] = useState(false);
+    const [selectedTransaction, setSelectedTransaction] = useState(null);
+    const [showReceiptPicker, setShowReceiptPicker] = useState(false);
+    const [publishingPost, setPublishingPost] = useState(false);
+
+    // Bình luận
+    const [commentInputs, setCommentInputs] = useState({});
+    const [expandedComments, setExpandedComments] = useState({});
+
+    // Modal đăng Story & Trình xem Story toàn màn hình
+    const [showCreateStoryModal, setShowCreateStoryModal] = useState(false);
+    const [storyFile, setStoryFile] = useState(null);
+    const [storyPreview, setStoryPreview] = useState("");
+    const [storyCaption, setStoryCaption] = useState("");
+    const [uploadingStory, setUploadingStory] = useState(false);
+    const [viewerStoryIndex, setViewerStoryIndex] = useState(null);
+    const [storyProgress, setStoryProgress] = useState(0);
+
+    // Trang Bạn bè & Người thân
+    const [friendTab, setFriendTab] = useState("friends"); // 'friends' | 'requests' | 'search'
+    const [friendSearchQuery, setFriendSearchQuery] = useState("");
+    const [friendSearchResults, setFriendSearchResults] = useState([]);
+    const [searchingFriends, setSearchingFriends] = useState(false);
+
+    // Bản đồ du lịch Google Maps
+    const [isMapOpen, setIsMapOpen] = useState(false);
 
     const displayName =
         currentUser.full_name ||
@@ -125,21 +146,95 @@ export default function UserHome({ user: userProp }) {
 
     const avatarLetter = displayName.trim().charAt(0).toUpperCase() || "U";
 
-    const visiblePosts = useMemo(() => {
-        const keyword = search.trim().toLowerCase();
-        if (!keyword) return posts;
-
-        return posts.filter(
-            (post) =>
-                post.name.toLowerCase().includes(keyword) ||
-                post.text.toLowerCase().includes(keyword)
-        );
-    }, [posts, search]);
-
     const notify = (message) => {
         setNotice(message);
         window.setTimeout(() => setNotice(""), 2800);
     };
+
+    const loadSocialData = useCallback(async () => {
+        if (!myUserId) return;
+        try {
+            setLoadingPosts(true);
+            const [groupsRes, postsRes, storiesRes, friendsRes, txRes] = await Promise.allSettled([
+                axios.get(`${API_BASE}/api/transactions/groups`, {
+                    params: { userId: myUserId },
+                    headers: authHeaders
+                }),
+                axios.get(`${API_BASE}/api/posts`, {
+                    params: { userId: myUserId },
+                    headers: authHeaders
+                }),
+                axios.get(`${API_BASE}/api/stories`, {
+                    params: { userId: myUserId },
+                    headers: authHeaders
+                }),
+                axios.get(`${API_BASE}/api/friends/list`, {
+                    params: { userId: myUserId },
+                    headers: authHeaders
+                }),
+                axios.get(`${API_BASE}/api/transactions`, {
+                    params: { userId: myUserId, role: Number(currentUser?.role || 2) },
+                    headers: authHeaders
+                })
+            ]);
+
+            if (groupsRes.status === "fulfilled" && groupsRes.value.data?.success && groupsRes.value.data.data.length > 0) {
+                setActiveGroupId(groupsRes.value.data.data[0].group_id);
+            }
+            if (postsRes.status === "fulfilled" && postsRes.value.data?.success) {
+                setPosts(postsRes.value.data.data || []);
+            }
+            if (storiesRes.status === "fulfilled" && storiesRes.value.data?.success) {
+                setStories(storiesRes.value.data.data || []);
+            }
+            if (friendsRes.status === "fulfilled" && friendsRes.value.data?.success) {
+                setFriends(friendsRes.value.data.data?.friends || []);
+                setPendingRequests(friendsRes.value.data.data?.pendingRequests || []);
+            }
+            if (txRes.status === "fulfilled" && txRes.value.data?.success) {
+                setTransactions(txRes.value.data.data || []);
+            }
+        } finally {
+            setLoadingPosts(false);
+        }
+    }, [myUserId, authHeaders, currentUser?.role]);
+
+    useEffect(() => {
+        loadSocialData();
+    }, [loadSocialData]);
+
+    // Tự động chạy thanh thời gian Story Viewer (5 giây / story)
+    useEffect(() => {
+        if (viewerStoryIndex === null || stories.length === 0) return undefined;
+        setStoryProgress(0);
+
+        const interval = window.setInterval(() => {
+            setStoryProgress((prev) => {
+                if (prev >= 100) {
+                    if (viewerStoryIndex < stories.length - 1) {
+                        setViewerStoryIndex((idx) => idx + 1);
+                    } else {
+                        setViewerStoryIndex(null);
+                    }
+                    return 0;
+                }
+                return prev + 2;
+            });
+        }, 100);
+
+        return () => window.clearInterval(interval);
+    }, [viewerStoryIndex, stories.length]);
+
+    const visiblePosts = useMemo(() => {
+        const keyword = search.trim().toLowerCase();
+        if (!keyword) return posts;
+        return posts.filter(
+            (post) =>
+                (post.name || "").toLowerCase().includes(keyword) ||
+                (post.text || "").toLowerCase().includes(keyword) ||
+                (post.transaction?.storeName || "").toLowerCase().includes(keyword)
+        );
+    }, [posts, search]);
 
     const handleLogout = () => {
         localStorage.removeItem("token");
@@ -148,105 +243,223 @@ export default function UserHome({ user: userProp }) {
         navigate("/login", { replace: true });
     };
 
-    const handleImage = (event) => {
+    const handlePostFileChange = (event) => {
         const file = event.target.files?.[0];
         if (!file) return;
 
-        if (!file.type.startsWith("image/")) {
-            notify("Vui lòng chọn tệp hình ảnh hợp lệ.");
+        if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+            notify("Vui lòng chọn tệp hình ảnh hoặc video hợp lệ.");
+            return;
+        }
+        if (file.size > 20 * 1024 * 1024) {
+            notify("Tệp đính kèm không được vượt quá 20 MB.");
             return;
         }
 
-        if (file.size > 5 * 1024 * 1024) {
-            notify("Ảnh không được vượt quá 5 MB.");
-            return;
-        }
-
-        const reader = new FileReader();
-        reader.onload = () => {
-            setSelectedImage(String(reader.result));
-            setPostImage("");
-        };
-        reader.readAsDataURL(file);
+        if (selectedPreview) URL.revokeObjectURL(selectedPreview);
+        setSelectedFile(file);
+        setSelectedPreview(URL.createObjectURL(file));
+        setPostImage("");
+        setShowComposer(true);
         event.target.value = "";
     };
 
-    const publishPost = (event) => {
+    const publishPost = async (event) => {
         event.preventDefault();
-
-        if (!postText.trim() && !selectedImage && !postImage.trim()) {
-            notify("Vui lòng nhập nội dung hoặc chọn hình ảnh để đăng!");
+        if (!postText.trim() && !selectedFile && !postImage.trim() && !selectedTransaction) {
+            notify("Vui lòng nhập nội dung, chọn ảnh hoặc đính kèm hóa đơn để đăng!");
             return;
         }
 
-        const newPost = {
-            id: Date.now(),
-            name: displayName,
-            avatar: avatarLetter,
-            time: "Vừa xong",
-            text: postText.trim(),
-            image: selectedImage || postImage.trim() || "",
-            likes: 0,
-            comments: [],
-            liked: false
-        };
+        setPublishingPost(true);
+        try {
+            const payload = new FormData();
+            payload.append("userId", String(myUserId));
+            if (activeGroupId) payload.append("groupId", String(activeGroupId));
+            if (postText.trim()) payload.append("content", postText.trim());
+            if (selectedFeeling) payload.append("feeling", selectedFeeling);
+            if (selectedTransaction?.TransactionID) {
+                payload.append("transactionId", String(selectedTransaction.TransactionID));
+            }
+            if (selectedFile) {
+                payload.append("media", selectedFile);
+            } else if (postImage.trim()) {
+                payload.append("imageUrl", postImage.trim());
+            }
 
-        setPosts((previous) => [newPost, ...previous]);
-        setPostText("");
-        setPostImage("");
-        setSelectedImage(null);
-        setShowComposer(false);
-        notify("Bài viết đã được chia sẻ lên bảng tin gia đình!");
+            const res = await axios.post(`${API_BASE}/api/posts`, payload, {
+                headers: {
+                    "Content-Type": "multipart/form-data",
+                    ...authHeaders
+                }
+            });
+
+            if (res.data?.success && res.data?.data) {
+                setPosts((prev) => [res.data.data, ...prev]);
+                setPostText("");
+                setPostImage("");
+                setSelectedFile(null);
+                if (selectedPreview) URL.revokeObjectURL(selectedPreview);
+                setSelectedPreview("");
+                setSelectedFeeling("");
+                setSelectedTransaction(null);
+                setShowFeelingPicker(false);
+                setShowComposer(false);
+                notify("Bài viết đã được lưu và chia sẻ lên bảng tin gia đình!");
+            }
+        } catch (err) {
+            notify(err.response?.data?.message || "Không thể đăng bài viết. Vui lòng kiểm tra Backend/SQL Server.");
+        } finally {
+            setPublishingPost(false);
+        }
     };
 
-    const toggleLike = (postId) => {
-        setPosts((previous) =>
-            previous.map((post) =>
-                post.id === postId
-                    ? {
-                        ...post,
-                        liked: !post.liked,
-                        likes: post.likes + (post.liked ? -1 : 1)
-                    }
-                    : post
-            )
-        );
+    const toggleLike = async (postId) => {
+        try {
+            const res = await axios.post(
+                `${API_BASE}/api/posts/${postId}/like`,
+                { userId: myUserId },
+                { headers: authHeaders }
+            );
+            if (res.data?.success) {
+                const { liked, likes } = res.data.data;
+                setPosts((prev) =>
+                    prev.map((post) => (post.id === postId ? { ...post, liked, likes } : post))
+                );
+            }
+        } catch {
+            notify("Không thể cập nhật lượt thích lúc này.");
+        }
     };
 
-    const addComment = (postId) => {
+    const addComment = async (postId) => {
         const text = (commentInputs[postId] || "").trim();
         if (!text) return;
 
-        setPosts((previous) =>
-            previous.map((post) =>
-                post.id === postId
-                    ? {
-                        ...post,
-                        comments: [
-                            ...post.comments,
-                            {
-                                id: Date.now(),
-                                name: displayName,
-                                text
-                            }
-                        ]
-                    }
-                    : post
-            )
-        );
-
-        setCommentInputs((previous) => ({ ...previous, [postId]: "" }));
-        setExpandedComments((previous) => ({ ...previous, [postId]: true }));
+        try {
+            const res = await axios.post(
+                `${API_BASE}/api/posts/${postId}/comment`,
+                { userId: myUserId, content: text },
+                { headers: authHeaders }
+            );
+            if (res.data?.success && res.data?.data) {
+                setPosts((prev) =>
+                    prev.map((post) =>
+                        post.id === postId
+                            ? { ...post, comments: [...(post.comments || []), res.data.data] }
+                            : post
+                    )
+                );
+                setCommentInputs((prev) => ({ ...prev, [postId]: "" }));
+                setExpandedComments((prev) => ({ ...prev, [postId]: true }));
+            }
+        } catch {
+            notify("Không thể gửi bình luận.");
+        }
     };
 
-    const sendFriendRequest = (friend) => {
-        if (friendRequests.includes(friend.id)) {
-            notify("Bạn đã gửi lời mời kết nối tới " + friend.name + ".");
+    // Story Upload
+    const handleStoryFileChange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            notify("Vui lòng chọn tệp ảnh cho khoảnh khắc.");
             return;
         }
+        if (storyPreview) URL.revokeObjectURL(storyPreview);
+        setStoryFile(file);
+        setStoryPreview(URL.createObjectURL(file));
+    };
 
-        setFriendRequests((previous) => [...previous, friend.id]);
-        notify("Đã gửi lời mời kết nối thành viên tới " + friend.name + ".");
+    const handleCreateStory = async (e) => {
+        e.preventDefault();
+        if (!storyFile) {
+            notify("Vui lòng chọn ảnh khoảnh khắc.");
+            return;
+        }
+        setUploadingStory(true);
+        try {
+            const fd = new FormData();
+            fd.append("media", storyFile);
+            fd.append("userId", String(myUserId));
+            if (activeGroupId) fd.append("groupId", String(activeGroupId));
+            if (storyCaption.trim()) fd.append("caption", storyCaption.trim());
+
+            const res = await axios.post(`${API_BASE}/api/stories`, fd, {
+                headers: {
+                    "Content-Type": "multipart/form-data",
+                    ...authHeaders
+                }
+            });
+            if (res.data?.success && res.data?.data) {
+                setStories((prev) => [res.data.data, ...prev]);
+                setShowCreateStoryModal(false);
+                setStoryFile(null);
+                if (storyPreview) URL.revokeObjectURL(storyPreview);
+                setStoryPreview("");
+                setStoryCaption("");
+                notify("Đã đăng khoảnh khắc gia đình (hiển thị 24 giờ)!");
+            }
+        } catch (err) {
+            notify(err.response?.data?.message || "Không thể đăng khoảnh khắc.");
+        } finally {
+            setUploadingStory(false);
+        }
+    };
+
+    // Bạn bè & Người thân API
+    const handleSearchFriends = async (queryText) => {
+        setFriendSearchQuery(queryText);
+        setSearchingFriends(true);
+        try {
+            const res = await axios.get(`${API_BASE}/api/friends/search`, {
+                params: { q: queryText, userId: myUserId },
+                headers: authHeaders
+            });
+            if (res.data?.success) {
+                setFriendSearchResults(res.data.data || []);
+            }
+        } catch {
+            // Bỏ qua lỗi tạm thời
+        } finally {
+            setSearchingFriends(false);
+        }
+    };
+
+    const handleSendFriendRequest = async (addresseeId, name) => {
+        try {
+            const res = await axios.post(
+                `${API_BASE}/api/friends/request`,
+                { requesterId: myUserId, addresseeId },
+                { headers: authHeaders }
+            );
+            if (res.data?.success) {
+                setFriendSearchResults((prev) =>
+                    prev.map((u) =>
+                        u.user_id === addresseeId ? { ...u, friendshipStatus: "PendingSent" } : u
+                    )
+                );
+                notify(`Đã gửi lời mời kết bạn tới ${name}!`);
+            }
+        } catch (err) {
+            notify(err.response?.data?.message || "Không thể gửi lời mời kết bạn.");
+        }
+    };
+
+    const handleRespondFriend = async (friendshipId, status) => {
+        try {
+            const res = await axios.put(
+                `${API_BASE}/api/friends/respond`,
+                { friendshipId, status, userId: myUserId },
+                { headers: authHeaders }
+            );
+            if (res.data?.success) {
+                notify(res.data.message);
+                loadSocialData();
+            }
+        } catch (err) {
+            notify(err.response?.data?.message || "Không thể xử lý lời mời kết bạn.");
+        }
     };
 
     const navGroups = [
@@ -254,10 +467,19 @@ export default function UserHome({ user: userProp }) {
             title: "TỔNG QUAN",
             items: [
                 { label: "Trang chủ", icon: Home, badge: null, action: () => setActiveNav("Trang chủ") },
-                { label: "Bạn bè & Người thân", icon: Users, badge: "2", action: () => notify("Danh sách người thân trong gia đình") },
+                {
+                    label: "Bạn bè & Người thân",
+                    icon: Users,
+                    badge: pendingRequests.length > 0 ? String(pendingRequests.length) : null,
+                    action: () => {
+                        setActiveNav("Bạn bè & Người thân");
+                        handleSearchFriends("");
+                    }
+                },
                 { label: "Nhóm gia đình", icon: UsersRound, badge: null, action: () => navigate("/user/chat?tab=groups") },
-                { label: "Tin nhắn", icon: MessageSquare, badge: "3", action: () => navigate("/user/chat") },
-                { label: "Thông báo", icon: Bell, badge: "5", action: () => notify("Xem thông báo nhắc nhở tài chính mới") }
+                { label: "Bản đồ du lịch", icon: MapPin, badge: "NEW", action: () => setIsMapOpen(true) },
+                { label: "Tin nhắn", icon: MessageSquare, badge: null, action: () => navigate("/user/chat") },
+                { label: "Thông báo", icon: Bell, badge: null, action: () => notify("Xem thông báo nhắc nhở tài chính mới") }
             ]
         },
         {
@@ -272,17 +494,26 @@ export default function UserHome({ user: userProp }) {
         {
             title: "CÁ NHÂN",
             items: [
-                { label: "Hồ sơ cá nhân", icon: User, badge: null, action: () => notify("Xem hồ sơ thành viên: " + displayName) },
+                { label: "Hồ sơ cá nhân", icon: User, badge: null, action: () => navigate(`/user/profile/${myUserId}`) },
                 { label: "Cài đặt tài khoản", icon: Settings, badge: null, action: () => notify("Cài đặt tùy chọn thông báo & giao diện") }
             ]
         }
     ];
 
+    const monthlyExpenseTotal = useMemo(() => {
+        const now = new Date();
+        return transactions
+            .filter((t) => {
+                const d = new Date(t.TransactionDate);
+                return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+            })
+            .reduce((sum, t) => sum + Number(t.TotalAmount || 0), 0);
+    }, [transactions]);
+
     return (
         <div className="family-home">
             {/* TOPBAR */}
             <header className="fh-topbar">
-                {/* Brand Logo */}
                 <Link to="/user" className="fh-brand" aria-label="Về trang chủ">
                     <div className="fh-brand-icon">
                         <ShieldCheck size={22} className="text-white" />
@@ -293,7 +524,6 @@ export default function UserHome({ user: userProp }) {
                     <span className="fh-role-pill">USER</span>
                 </Link>
 
-                {/* Search Bar */}
                 <div className="fh-search">
                     <Search size={18} className="fh-search-icon" />
                     <input
@@ -308,7 +538,6 @@ export default function UserHome({ user: userProp }) {
                     )}
                 </div>
 
-                {/* Top Action Buttons */}
                 <div className="fh-top-actions">
                     <button
                         title="Quét hóa đơn AI"
@@ -321,20 +550,24 @@ export default function UserHome({ user: userProp }) {
 
                     <button title="Tin nhắn" onClick={() => navigate("/user/chat")} className="fh-action-btn">
                         <MessageSquare size={18} />
-                        <i>3</i>
                     </button>
 
-                    <button title="Thông báo" onClick={() => notify("5 thông báo mới về chi tiêu")} className="fh-action-btn">
+                    <button
+                        title="Lời mời kết bạn"
+                        onClick={() => {
+                            setActiveNav("Bạn bè & Người thân");
+                            setFriendTab("requests");
+                        }}
+                        className="fh-action-btn"
+                    >
                         <Bell size={18} />
-                        <i>5</i>
+                        {pendingRequests.length > 0 && <i>{pendingRequests.length}</i>}
                     </button>
 
-                    {/* Nút chuyển đổi Giao diện Sáng (Xanh trắng) / Tối (Tím bóng) gọn gàng không đè nút khác */}
-                    <div className="fh-theme-btn-wrap" title="Đổi giao diện: Sáng (Xanh-Trắng) / Tối (Tím bóng)">
+                    <div className="fh-theme-btn-wrap" title="Đổi giao diện">
                         <ThemeToggle variant="button" />
                     </div>
 
-                    {/* Account User Profile */}
                     <div className="relative">
                         <button
                             className="fh-account"
@@ -364,11 +597,8 @@ export default function UserHome({ user: userProp }) {
                                 <button onClick={() => { setUserDropdown(false); navigate("/scanner"); }}>
                                     <ScanLine size={15} /> Quét hóa đơn AI
                                 </button>
-                                <button onClick={() => { setUserDropdown(false); notify("Hồ sơ: " + displayName); }}>
+                                <button onClick={() => { setUserDropdown(false); navigate(`/user/profile/${myUserId}`); }}>
                                     <User size={15} /> Hồ sơ cá nhân
-                                </button>
-                                <button onClick={() => { setUserDropdown(false); notify("Cài đặt tài khoản"); }}>
-                                    <Settings size={15} /> Cài đặt
                                 </button>
                                 <div className="fh-dropdown-divider" />
                                 <button onClick={handleLogout} className="fh-logout-btn">
@@ -384,12 +614,15 @@ export default function UserHome({ user: userProp }) {
             <div className="fh-layout">
                 {/* 1. LEFT SIDEBAR */}
                 <aside className="fh-sidebar">
-                    <div className="fh-profile-mini">
+                    <div
+                        className="fh-profile-mini cursor-pointer"
+                        onClick={() => navigate(`/user/profile/${myUserId}`)}
+                    >
                         <div className="fh-avatar fh-avatar-large">{avatarLetter}</div>
                         <div className="fh-profile-copy">
                             <strong>{displayName}</strong>
                             <span>
-                                <i className="fh-online-dot" /> Thành viên gia đình (Role 2)
+                                <i className="fh-online-dot" /> Thành viên gia đình
                             </span>
                         </div>
                     </div>
@@ -428,295 +661,629 @@ export default function UserHome({ user: userProp }) {
                         </div>
                         <h3>Quản lý chi tiêu gia đình<br />Thông minh & Tiết kiệm</h3>
                         <p>Theo dõi thu chi, chia sẻ khoảnh khắc và kết nối các thành viên.</p>
-                        <button
-                            onClick={() => navigate("/scanner")}
-                            className="fh-sidebar-cta"
-                        >
+                        <button onClick={() => navigate("/scanner")} className="fh-sidebar-cta">
                             <ScanLine size={14} /> Thử Quét Hóa Đơn AI
                         </button>
                     </div>
                 </aside>
 
-                {/* 2. CENTER FEED */}
+                {/* 2. CENTER FEED / BẠN BÈ */}
                 <main className="fh-feed">
-                    {/* Status Composer */}
-                    <section className={`fh-composer ${showComposer ? "fh-composer-open" : ""}`}>
-                        <form onSubmit={publishPost}>
-                            <div className="fh-compose-top">
-                                <div className="fh-avatar">{avatarLetter}</div>
-                                <textarea
-                                    value={postText}
-                                    onChange={(event) => setPostText(event.target.value)}
-                                    onFocus={() => setShowComposer(true)}
-                                    placeholder={`${displayName}, hôm nay bạn đang nghĩ gì cùng gia đình?`}
-                                    rows={showComposer ? 3 : 1}
-                                />
-                            </div>
-
-                            {selectedImage && (
-                                <div className="fh-image-preview">
-                                    <img src={selectedImage} alt="Ảnh chuẩn bị đăng" />
+                    {activeNav === "Bạn bè & Người thân" ? (
+                        /* TRANG BẠN BÈ & NGƯỜI THÂN */
+                        <section className="space-y-4">
+                            <div className="fh-widget space-y-4" style={{ padding: "20px" }}>
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div>
+                                        <h2 className="text-lg font-extrabold">Bạn bè & Người thân</h2>
+                                        <p className="text-xs text-slate-400">
+                                            Tìm kiếm thành viên mới, duyệt lời mời kết bạn và xem trang cá nhân.
+                                        </p>
+                                    </div>
                                     <button
                                         type="button"
-                                        onClick={() => setSelectedImage(null)}
-                                        aria-label="Xóa ảnh"
+                                        onClick={() => setActiveNav("Trang chủ")}
+                                        className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 cursor-pointer"
                                     >
-                                        <X size={16} />
+                                        ← Về Bảng tin
                                     </button>
                                 </div>
-                            )}
 
-                            {showComposer && (
-                                <div className="fh-image-url-box">
-                                    <input
-                                        className="fh-image-url"
-                                        value={postImage}
-                                        onChange={(event) => {
-                                            setPostImage(event.target.value);
-                                            setSelectedImage(null);
+                                {/* Tabs */}
+                                <div className="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setFriendTab("friends")}
+                                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                                            friendTab === "friends"
+                                                ? "bg-indigo-600 text-white"
+                                                : "bg-white/5 text-slate-300 hover:bg-white/10"
+                                        }`}
+                                    >
+                                        Bạn bè hiện tại ({friends.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setFriendTab("requests")}
+                                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+                                            friendTab === "requests"
+                                                ? "bg-indigo-600 text-white"
+                                                : "bg-white/5 text-slate-300 hover:bg-white/10"
+                                        }`}
+                                    >
+                                        Lời mời kết bạn
+                                        {pendingRequests.length > 0 && (
+                                            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px]">
+                                                {pendingRequests.length}
+                                            </span>
+                                        )}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setFriendTab("search");
+                                            handleSearchFriends(friendSearchQuery);
                                         }}
-                                        placeholder="Hoặc dán đường dẫn hình ảnh (https://...)"
-                                    />
+                                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                                            friendTab === "search"
+                                                ? "bg-indigo-600 text-white"
+                                                : "bg-white/5 text-slate-300 hover:bg-white/10"
+                                        }`}
+                                    >
+                                        Tìm bạn mới
+                                    </button>
                                 </div>
-                            )}
 
-                            <div className="fh-compose-actions">
-                                <label className="fh-compose-tool fh-photo-tool">
-                                    <ImageIcon size={17} />
-                                    <span>Ảnh / Video</span>
-                                    <input type="file" accept="image/*" onChange={handleImage} hidden />
-                                </label>
-
-                                <button
-                                    type="button"
-                                    className="fh-compose-tool"
-                                    onClick={() => navigate("/scanner")}
-                                >
-                                    <ScanLine size={16} className="text-indigo-400" />
-                                    <span>Đính kèm Hóa đơn</span>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    className="fh-compose-tool fh-feeling-tool"
-                                    onClick={() => setPostText((previous) => previous + " 😊")}
-                                >
-                                    <Smile size={17} />
-                                    <span>Cảm xúc</span>
-                                </button>
-
-                                <button className="fh-primary-button" type="submit">
-                                    <Send size={14} />
-                                    <span>Đăng bài</span>
-                                </button>
-                            </div>
-                        </form>
-                    </section>
-
-                    {/* Moments / Stories */}
-                    <section className="fh-stories">
-                        <div className="fh-section-heading">
-                            <div className="flex items-center gap-2">
-                                <Sparkles size={16} className="text-indigo-400" />
-                                <h3>Khoảnh khắc gia đình</h3>
-                            </div>
-                            <button onClick={() => notify("Xem tất cả khoảnh khắc gia đình")}>
-                                Xem tất cả →
-                            </button>
-                        </div>
-
-                        <div className="fh-story-list">
-                            <button
-                                className="fh-story fh-create-story"
-                                onClick={() => notify("Chức năng tạo Story đang được hoàn thiện.")}
-                            >
-                                <div className="fh-story-photo fh-create-photo">
-                                    <div className="fh-create-icon-wrap">
-                                        <Plus size={20} className="text-white" />
+                                {/* Thanh tìm kiếm người dùng */}
+                                <div className="flex items-center gap-2">
+                                    <div className="flex-1 flex items-center gap-2 bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2">
+                                        <Search size={16} className="text-slate-400" />
+                                        <input
+                                            type="text"
+                                            value={friendSearchQuery}
+                                            onChange={(e) => {
+                                                setFriendTab("search");
+                                                handleSearchFriends(e.target.value);
+                                            }}
+                                            placeholder="Tìm theo tên hoặc email để thêm bạn bè..."
+                                            className="w-full bg-transparent text-xs sm:text-sm outline-none"
+                                        />
                                     </div>
                                 </div>
-                                <strong>Tạo khoảnh khắc</strong>
-                            </button>
 
-                            {stories.map((story) => (
-                                <button
-                                    className="fh-story"
-                                    key={story.name}
-                                    onClick={() => notify("Đang mở khoảnh khắc của " + story.name)}
-                                >
-                                    <div
-                                        className="fh-story-photo"
-                                        style={{
-                                            backgroundImage: `linear-gradient(0deg, #0b0f19ee, transparent 65%), url(${story.image})`
+                                {/* Tab 1: Danh sách bạn bè hiện tại */}
+                                {friendTab === "friends" && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {friends.length === 0 ? (
+                                            <p className="col-span-full text-center text-xs text-slate-400 py-6">
+                                                Bạn chưa kết bạn với thành viên nào. Hãy chuyển sang tab "Tìm bạn mới" để kết nối!
+                                            </p>
+                                        ) : (
+                                            friends.map((f) => (
+                                                <div
+                                                    key={f.user_id}
+                                                    onClick={() => navigate(`/user/profile/${f.user_id}`)}
+                                                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition"
+                                                >
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <div className="fh-avatar shrink-0">
+                                                            {(f.full_name || "U").charAt(0).toUpperCase()}
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <strong className="block text-sm truncate">{f.full_name}</strong>
+                                                            <span className="block text-[11px] text-slate-400 truncate">{f.email}</span>
+                                                        </div>
+                                                    </div>
+                                                    <span className="text-xs font-semibold text-indigo-400 shrink-0">
+                                                        Xem hồ sơ →
+                                                    </span>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Tab 2: Lời mời kết bạn chờ duyệt */}
+                                {friendTab === "requests" && (
+                                    <div className="space-y-3">
+                                        {pendingRequests.length === 0 ? (
+                                            <p className="text-center text-xs text-slate-400 py-6">
+                                                Hiện không có lời mời kết bạn nào đang chờ.
+                                            </p>
+                                        ) : (
+                                            pendingRequests.map((reqItem) => (
+                                                <div
+                                                    key={reqItem.FriendshipID}
+                                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white/5 border border-white/10"
+                                                >
+                                                    <div
+                                                        className="flex items-center gap-3 cursor-pointer"
+                                                        onClick={() => navigate(`/user/profile/${reqItem.user_id}`)}
+                                                    >
+                                                        <div className="fh-avatar">
+                                                            {(reqItem.full_name || "U").charAt(0).toUpperCase()}
+                                                        </div>
+                                                        <div>
+                                                            <strong className="block text-sm hover:underline">{reqItem.full_name}</strong>
+                                                            <span className="text-[11px] text-slate-400">{reqItem.email}</span>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRespondFriend(reqItem.FriendshipID, "Accepted")}
+                                                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                                                        >
+                                                            <Check size={14} /> Chấp nhận
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRespondFriend(reqItem.FriendshipID, "Declined")}
+                                                            className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-red-500/20 text-slate-200 hover:text-red-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                                                        >
+                                                            <XCircle size={14} /> Từ chối
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Tab 3: Kết quả tìm kiếm người dùng */}
+                                {friendTab === "search" && (
+                                    <div className="space-y-2.5">
+                                        {searchingFriends ? (
+                                            <div className="flex items-center justify-center py-6 gap-2 text-xs text-slate-400">
+                                                <Loader2 size={16} className="animate-spin" /> Đang tìm kiếm...
+                                            </div>
+                                        ) : friendSearchResults.length === 0 ? (
+                                            <p className="text-center text-xs text-slate-400 py-6">
+                                                Không tìm thấy người dùng phù hợp.
+                                            </p>
+                                        ) : (
+                                            friendSearchResults.map((u) => (
+                                                <div
+                                                    key={u.user_id}
+                                                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/5 border border-white/10"
+                                                >
+                                                    <div
+                                                        className="flex items-center gap-3 cursor-pointer min-w-0"
+                                                        onClick={() => navigate(`/user/profile/${u.user_id}`)}
+                                                    >
+                                                        <div className="fh-avatar shrink-0">
+                                                            {(u.full_name || "U").charAt(0).toUpperCase()}
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <strong className="block text-sm truncate hover:underline">{u.full_name}</strong>
+                                                            <span className="block text-[11px] text-slate-400 truncate">{u.email}</span>
+                                                        </div>
+                                                    </div>
+
+                                                    {u.friendshipStatus === "Accepted" ? (
+                                                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 shrink-0">
+                                                            <UserCheck size={14} /> Bạn bè
+                                                        </span>
+                                                    ) : u.friendshipStatus === "PendingSent" ? (
+                                                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 shrink-0">
+                                                            <Clock size={14} /> Đã gửi lời mời
+                                                        </span>
+                                                    ) : u.friendshipStatus === "PendingReceived" ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRespondFriend(u.friendshipId, "Accepted")}
+                                                            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                                                        >
+                                                            Chấp nhận
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleSendFriendRequest(u.user_id, u.full_name)}
+                                                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                                        >
+                                                            <UserPlus size={14} /> Thêm bạn bè
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </section>
+                    ) : (
+                        /* BẢNG TIN GIA ĐÌNH CHÍNH */
+                        <>
+                            {/* Status Composer */}
+                            <section className={`fh-composer ${showComposer ? "fh-composer-open" : ""}`}>
+                                <form onSubmit={publishPost}>
+                                    <div className="fh-compose-top">
+                                        <div className="fh-avatar">{avatarLetter}</div>
+                                        <div className="flex-1 space-y-1">
+                                            {selectedFeeling && (
+                                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
+                                                    Đang cảm thấy {selectedFeeling}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedFeeling("")}
+                                                        className="ml-1 hover:text-white cursor-pointer"
+                                                    >
+                                                        ×
+                                                    </button>
+                                                </span>
+                                            )}
+                                            <textarea
+                                                value={postText}
+                                                onChange={(event) => setPostText(event.target.value)}
+                                                onFocus={() => setShowComposer(true)}
+                                                placeholder={`${displayName}, hôm nay bạn đang nghĩ gì cùng gia đình?`}
+                                                rows={showComposer ? 3 : 1}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {selectedPreview && (
+                                        <div className="fh-image-preview">
+                                            {selectedFile?.type?.startsWith("video/") ? (
+                                                <video src={selectedPreview} controls className="max-h-72 w-full rounded-xl" />
+                                            ) : (
+                                                <img src={selectedPreview} alt="Ảnh chuẩn bị đăng" />
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    URL.revokeObjectURL(selectedPreview);
+                                                    setSelectedPreview("");
+                                                    setSelectedFile(null);
+                                                }}
+                                                aria-label="Xóa ảnh"
+                                            >
+                                                <X size={16} />
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {selectedTransaction && (
+                                        <div className="mx-3 mb-3 p-3 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-between gap-2 text-xs">
+                                            <div className="flex items-center gap-2">
+                                                <Receipt size={16} className="text-indigo-400 shrink-0" />
+                                                <div>
+                                                    <strong className="text-white block">{selectedTransaction.StoreName}</strong>
+                                                    <span className="text-slate-300">
+                                                        {selectedTransaction.Category} • {money(selectedTransaction.TotalAmount)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedTransaction(null)}
+                                                className="text-slate-400 hover:text-white cursor-pointer"
+                                            >
+                                                <X size={15} />
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {showFeelingPicker && (
+                                        <div className="px-3 pb-3 flex flex-wrap gap-1.5">
+                                            {FEELING_OPTIONS.map((feel) => (
+                                                <button
+                                                    key={feel}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedFeeling(feel);
+                                                        setShowFeelingPicker(false);
+                                                        setShowComposer(true);
+                                                    }}
+                                                    className="px-2.5 py-1 rounded-full text-xs bg-white/10 hover:bg-indigo-500/30 text-slate-200 cursor-pointer transition"
+                                                >
+                                                    {feel}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {showComposer && (
+                                        <div className="fh-image-url-box">
+                                            <input
+                                                className="fh-image-url"
+                                                value={postImage}
+                                                onChange={(event) => {
+                                                    setPostImage(event.target.value);
+                                                    setSelectedFile(null);
+                                                    setSelectedPreview("");
+                                                }}
+                                                placeholder="Hoặc dán đường dẫn hình ảnh (https://...)"
+                                            />
+                                        </div>
+                                    )}
+
+                                    <div className="fh-compose-actions">
+                                        <label className="fh-compose-tool fh-photo-tool">
+                                            <ImageIcon size={17} />
+                                            <span>Ảnh / Video</span>
+                                            <input type="file" accept="image/*,video/*" onChange={handlePostFileChange} hidden />
+                                        </label>
+
+                                        <button
+                                            type="button"
+                                            className="fh-compose-tool"
+                                            onClick={() => setShowReceiptPicker(true)}
+                                        >
+                                            <ScanLine size={16} className="text-indigo-400" />
+                                            <span>Đính kèm Hóa đơn</span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            className="fh-compose-tool fh-feeling-tool"
+                                            onClick={() => setShowFeelingPicker((p) => !p)}
+                                        >
+                                            <Smile size={17} />
+                                            <span>Cảm xúc</span>
+                                        </button>
+
+                                        <button className="fh-primary-button" type="submit" disabled={publishingPost}>
+                                            {publishingPost ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                                            <span>{publishingPost ? "Đang đăng..." : "Đăng bài"}</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </section>
+
+                            {/* Moments / Stories */}
+                            <section className="fh-stories">
+                                <div className="fh-section-heading">
+                                    <div className="flex items-center gap-2">
+                                        <Sparkles size={16} className="text-indigo-400" />
+                                        <h3>Khoảnh khắc gia đình</h3>
+                                    </div>
+                                    <button
+                                        onClick={() => {
+                                            if (stories.length > 0) setViewerStoryIndex(0);
+                                            else setShowCreateStoryModal(true);
                                         }}
                                     >
-                                        <span className="fh-story-ring">{story.emoji}</span>
-                                        <strong>{story.name}</strong>
-                                    </div>
-                                </button>
-                            ))}
-                        </div>
-                    </section>
-
-                    {/* Feed Header */}
-                    <div className="fh-feed-title">
-                        <div>
-                            <span className="fh-eyebrow">BẢNG TIN NỘI BỘ</span>
-                            <h2>{search ? `Kết quả tìm kiếm: "${search}"` : "Bảng tin gia đình"}</h2>
-                        </div>
-                        <button
-                            className="fh-sort-button"
-                            onClick={() => notify("Đang hiển thị bài viết mới nhất")}
-                        >
-                            <Clock size={14} />
-                            <span>Mới nhất</span>
-                        </button>
-                    </div>
-
-                    {visiblePosts.length === 0 && (
-                        <div className="fh-empty">
-                            <Search size={36} className="mx-auto text-indigo-400 mb-3" />
-                            <h3>Chưa tìm thấy bài viết nào</h3>
-                            <p>Hãy thử tìm kiếm với từ khóa khác hoặc chia sẻ bài viết đầu tiên nhé.</p>
-                        </div>
-                    )}
-
-                    {/* Post List */}
-                    {visiblePosts.map((post) => (
-                        <article className="fh-post" key={post.id}>
-                            <div className="fh-post-header">
-                                <div className="fh-avatar">{post.avatar}</div>
-                                <div className="fh-post-author">
-                                    <strong>{post.name}</strong>
-                                    <span>
-                                        {post.time} · <Globe size={11} className="inline ml-1 text-slate-400" /> Gia đình
-                                    </span>
+                                        Xem tất cả →
+                                    </button>
                                 </div>
-                                <button
-                                    className="fh-more-button"
-                                    onClick={() => notify("Tùy chọn bài viết")}
-                                    aria-label="Tùy chọn bài viết"
-                                >
-                                    <MoreHorizontal size={18} />
-                                </button>
-                            </div>
 
-                            {post.text && <p className="fh-post-text">{post.text}</p>}
-
-                            {post.image && (
-                                <div className="fh-post-image-wrap">
-                                    <img className="fh-post-image" src={post.image} alt="Ảnh bài viết" />
-                                </div>
-                            )}
-
-                            {/* Post Stats */}
-                            <div className="fh-post-stats">
-                                <span className="fh-reaction-icons">
-                                    <Heart size={14} className="fill-rose-500 text-rose-500 inline" />
-                                </span>
-                                <span>{post.likes} lượt thích</span>
-                                <button
-                                    className="fh-comment-toggle"
-                                    onClick={() => setExpandedComments((previous) => ({
-                                        ...previous,
-                                        [post.id]: !previous[post.id]
-                                    }))}
-                                >
-                                    {post.comments.length} bình luận
-                                </button>
-                            </div>
-
-                            {/* Action Buttons */}
-                            <div className="fh-post-actions">
-                                <button
-                                    className={post.liked ? "fh-liked" : ""}
-                                    onClick={() => toggleLike(post.id)}
-                                >
-                                    <Heart
-                                        size={18}
-                                        className={post.liked ? "fill-rose-500 text-rose-500" : "text-slate-400"}
-                                    />
-                                    <span>{post.liked ? "Đã thích" : "Thích"}</span>
-                                </button>
-
-                                <button
-                                    onClick={() => setExpandedComments((previous) => ({
-                                        ...previous,
-                                        [post.id]: !previous[post.id]
-                                    }))}
-                                >
-                                    <MessageCircle size={18} className="text-slate-400" />
-                                    <span>Bình luận</span>
-                                </button>
-
-                                <button
-                                    onClick={() => {
-                                        if (navigator.share) {
-                                            navigator.share({ title: "FamilyExpense", text: post.text })
-                                                .catch(() => { });
-                                        } else {
-                                            notify("Đã sao chép liên kết bài viết.");
-                                        }
-                                    }}
-                                >
-                                    <Share2 size={18} className="text-slate-400" />
-                                    <span>Chia sẻ</span>
-                                </button>
-                            </div>
-
-                            {/* Comments Section */}
-                            {expandedComments[post.id] && (
-                                <div className="fh-comments">
-                                    {post.comments.map((comment) => (
-                                        <div className="fh-comment" key={comment.id}>
-                                            <div className="fh-comment-avatar">
-                                                {comment.name.charAt(0)}
-                                            </div>
-                                            <div className="fh-comment-body">
-                                                <strong>{comment.name}</strong>
-                                                <p>{comment.text}</p>
+                                <div className="fh-story-list">
+                                    <button
+                                        className="fh-story fh-create-story"
+                                        onClick={() => setShowCreateStoryModal(true)}
+                                    >
+                                        <div className="fh-story-photo fh-create-photo">
+                                            <div className="fh-create-icon-wrap">
+                                                <Plus size={20} className="text-white" />
                                             </div>
                                         </div>
-                                    ))}
+                                        <strong>Tạo khoảnh khắc</strong>
+                                    </button>
 
-                                    <form
-                                        className="fh-comment-form"
-                                        onSubmit={(event) => {
-                                            event.preventDefault();
-                                            addComment(post.id);
-                                        }}
-                                    >
-                                        <div className="fh-avatar fh-avatar-tiny">{avatarLetter}</div>
-                                        <input
-                                            value={commentInputs[post.id] || ""}
-                                            onChange={(event) =>
-                                                setCommentInputs((previous) => ({
-                                                    ...previous,
-                                                    [post.id]: event.target.value
-                                                }))
-                                            }
-                                            placeholder="Viết bình luận cho cả nhà cùng xem..."
-                                        />
-                                        <button type="submit" aria-label="Gửi bình luận">
-                                            <Send size={14} />
+                                    {stories.map((story, idx) => (
+                                        <button
+                                            className="fh-story"
+                                            key={story.id}
+                                            onClick={() => setViewerStoryIndex(idx)}
+                                        >
+                                            <div
+                                                className="fh-story-photo"
+                                                style={{
+                                                    backgroundImage: `linear-gradient(0deg, #0b0f19ee, transparent 65%), url(${resolveMediaUrl(story.mediaUrl)})`
+                                                }}
+                                            >
+                                                <span className="fh-story-ring">
+                                                    {(story.name || "U").charAt(0).toUpperCase()}
+                                                </span>
+                                                <strong>{story.name}</strong>
+                                            </div>
                                         </button>
-                                    </form>
+                                    ))}
                                 </div>
+                            </section>
+
+                            {/* Feed Header */}
+                            <div className="fh-feed-title">
+                                <div>
+                                    <span className="fh-eyebrow">BẢNG TIN NỘI BỘ</span>
+                                    <h2>{search ? `Kết quả tìm kiếm: "${search}"` : "Bảng tin gia đình"}</h2>
+                                </div>
+                                <button className="fh-sort-button" onClick={loadSocialData}>
+                                    <Clock size={14} />
+                                    <span>Mới nhất</span>
+                                </button>
+                            </div>
+
+                            {loadingPosts ? (
+                                <div className="fh-empty flex flex-col items-center gap-2">
+                                    <Loader2 size={28} className="animate-spin text-indigo-400" />
+                                    <p>Đang tải bảng tin gia đình...</p>
+                                </div>
+                            ) : visiblePosts.length === 0 ? (
+                                <div className="fh-empty">
+                                    <Search size={36} className="mx-auto text-indigo-400 mb-3" />
+                                    <h3>Chưa có bài viết nào</h3>
+                                    <p>Hãy chia sẻ khoảnh khắc hoặc hóa đơn đầu tiên cùng gia đình nhé!</p>
+                                </div>
+                            ) : (
+                                visiblePosts.map((post) => (
+                                    <article className="fh-post" key={post.id}>
+                                        <div className="fh-post-header">
+                                            <div
+                                                className="fh-avatar cursor-pointer"
+                                                onClick={() => navigate(`/user/profile/${post.userId}`)}
+                                            >
+                                                {(post.name || "U").charAt(0).toUpperCase()}
+                                            </div>
+                                            <div className="fh-post-author">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <strong
+                                                        className="cursor-pointer hover:underline"
+                                                        onClick={() => navigate(`/user/profile/${post.userId}`)}
+                                                    >
+                                                        {post.name}
+                                                    </strong>
+                                                    {post.feeling && (
+                                                        <span className="text-xs text-indigo-400 font-medium">
+                                                            đang cảm thấy {post.feeling}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <span>
+                                                    {new Date(post.createdAt).toLocaleString("vi-VN")} ·{" "}
+                                                    <Globe size={11} className="inline ml-1 text-slate-400" /> Gia đình
+                                                </span>
+                                            </div>
+                                            <button
+                                                className="fh-more-button"
+                                                onClick={() => navigate(`/user/profile/${post.userId}`)}
+                                                aria-label="Xem trang cá nhân"
+                                            >
+                                                <MoreHorizontal size={18} />
+                                            </button>
+                                        </div>
+
+                                        {post.text && <p className="fh-post-text">{post.text}</p>}
+
+                                        {post.transaction && (
+                                            <div className="mx-4 mb-3 p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-400/25 flex items-center justify-between gap-3">
+                                                <div className="flex items-center gap-2.5">
+                                                    <Receipt size={18} className="text-indigo-400 shrink-0" />
+                                                    <div>
+                                                        <strong className="text-xs sm:text-sm block">
+                                                            {post.transaction.storeName}
+                                                        </strong>
+                                                        <span className="text-[11px] text-slate-400">
+                                                            {post.transaction.category} •{" "}
+                                                            {new Date(post.transaction.transactionDate).toLocaleDateString("vi-VN")}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <strong className="text-sm text-emerald-400 shrink-0">
+                                                    {money(post.transaction.totalAmount)}
+                                                </strong>
+                                            </div>
+                                        )}
+
+                                        {post.image && (
+                                            <div className="fh-post-image-wrap">
+                                                {/\.(mp4|webm|mov)$/i.test(post.image) ? (
+                                                    <video className="fh-post-image" src={resolveMediaUrl(post.image)} controls />
+                                                ) : (
+                                                    <img className="fh-post-image" src={resolveMediaUrl(post.image)} alt="Ảnh bài viết" loading="lazy" />
+                                                )}
+                                            </div>
+                                        )}
+
+                                        <div className="fh-post-stats">
+                                            <span className="fh-reaction-icons">
+                                                <Heart size={14} className="fill-rose-500 text-rose-500 inline" />
+                                            </span>
+                                            <span>{post.likes} lượt thích</span>
+                                            <button
+                                                className="fh-comment-toggle"
+                                                onClick={() => setExpandedComments((previous) => ({
+                                                    ...previous,
+                                                    [post.id]: !previous[post.id]
+                                                }))}
+                                            >
+                                                {(post.comments || []).length} bình luận
+                                            </button>
+                                        </div>
+
+                                        <div className="fh-post-actions">
+                                            <button
+                                                className={post.liked ? "fh-liked" : ""}
+                                                onClick={() => toggleLike(post.id)}
+                                            >
+                                                <Heart
+                                                    size={18}
+                                                    className={post.liked ? "fill-rose-500 text-rose-500" : "text-slate-400"}
+                                                />
+                                                <span>{post.liked ? "Đã thích" : "Thích"}</span>
+                                            </button>
+
+                                            <button
+                                                onClick={() => setExpandedComments((previous) => ({
+                                                    ...previous,
+                                                    [post.id]: !previous[post.id]
+                                                }))}
+                                            >
+                                                <MessageCircle size={18} className="text-slate-400" />
+                                                <span>Bình luận</span>
+                                            </button>
+
+                                            <button
+                                                onClick={() => {
+                                                    if (navigator.share) {
+                                                        navigator.share({ title: "FamilyExpense", text: post.text }).catch(() => {});
+                                                    } else {
+                                                        notify("Đã sao chép liên kết bài viết.");
+                                                    }
+                                                }}
+                                            >
+                                                <Share2 size={18} className="text-slate-400" />
+                                                <span>Chia sẻ</span>
+                                            </button>
+                                        </div>
+
+                                        {expandedComments[post.id] && (
+                                            <div className="fh-comments">
+                                                {(post.comments || []).map((comment) => (
+                                                    <div className="fh-comment" key={comment.id}>
+                                                        <div className="fh-comment-avatar">
+                                                            {(comment.name || "U").charAt(0)}
+                                                        </div>
+                                                        <div className="fh-comment-body">
+                                                            <strong>{comment.name}</strong>
+                                                            <p>{comment.text}</p>
+                                                        </div>
+                                                    </div>
+                                                ))}
+
+                                                <form
+                                                    className="fh-comment-form"
+                                                    onSubmit={(event) => {
+                                                        event.preventDefault();
+                                                        addComment(post.id);
+                                                    }}
+                                                >
+                                                    <div className="fh-avatar fh-avatar-tiny">{avatarLetter}</div>
+                                                    <input
+                                                        value={commentInputs[post.id] || ""}
+                                                        onChange={(event) =>
+                                                            setCommentInputs((previous) => ({
+                                                                ...previous,
+                                                                [post.id]: event.target.value
+                                                            }))
+                                                        }
+                                                        placeholder="Viết bình luận cho cả nhà cùng xem..."
+                                                    />
+                                                    <button type="submit" aria-label="Gửi bình luận">
+                                                        <Send size={14} />
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        )}
+                                    </article>
+                                ))
                             )}
-                        </article>
-                    ))}
+                        </>
+                    )}
                 </main>
 
                 {/* 3. RIGHT SIDEBAR */}
                 <aside className="fh-rightbar">
-                    {/* Widget: Tài chính gia đình */}
                     <section className="fh-widget fh-finance-widget">
                         <div className="fh-widget-heading">
                             <div className="fh-widget-icon">
                                 <Receipt size={17} />
                             </div>
                             <h3>Tài chính gia đình</h3>
-                            <span className="fh-period">Tháng 10/2026</span>
+                            <span className="fh-period">Tháng này</span>
                         </div>
 
                         <div className="fh-finance-summary">
@@ -725,26 +1292,9 @@ export default function UserHome({ user: userProp }) {
                             </div>
                             <div>
                                 <span className="fh-muted">Tổng chi tiêu tháng</span>
-                                <strong className="fh-total-money">{money(12500000)}</strong>
-                                <small>✦ Giảm 12% so với tháng trước</small>
+                                <strong className="fh-total-money">{money(monthlyExpenseTotal)}</strong>
+                                <small>✦ Dữ liệu thực tế từ SQL Server ({transactions.length} hóa đơn)</small>
                             </div>
-                        </div>
-
-                        <div className="fh-expense-list">
-                            {[
-                                ["🍜", "Ăn uống gia đình", 5200000, "42%", "food"],
-                                ["🚕", "Di chuyển, xăng xe", 2800000, "22%", "travel"],
-                                ["⚡", "Hóa đơn điện nước", 1500000, "12%", "bill"],
-                                ["🛍️", "Mua sắm thiết yếu", 1200000, "10%", "shop"],
-                                ["📦", "Chi tiêu khác", 1800000, "14%", "other"]
-                            ].map(([icon, name, amount, percent, color]) => (
-                                <div className="fh-expense-row" key={name}>
-                                    <span className={`fh-expense-icon ${color}`}>{icon}</span>
-                                    <span className="fh-expense-name">{name}</span>
-                                    <strong>{money(amount)}</strong>
-                                    <small>{percent}</small>
-                                </div>
-                            ))}
                         </div>
 
                         <button
@@ -756,19 +1306,16 @@ export default function UserHome({ user: userProp }) {
                         </button>
                     </section>
 
-                    {/* Widget: Sinh nhật thành viên */}
                     <section className="fh-widget">
                         <div className="fh-widget-heading">
                             <div className="fh-widget-icon bg-pink-500/20 text-pink-400">
                                 <Cake size={17} />
                             </div>
                             <h3>Sinh nhật sắp tới</h3>
-                            <button onClick={() => notify("Lịch sinh nhật các thành viên")}>Tất cả</button>
                         </div>
                         {[
-                            ["🌷", "Mai Hoa", "Còn 3 ngày (28/10)"],
-                            ["🏕️", "Tuấn Anh", "Còn 9 ngày (03/11)"],
-                            ["👩🏻", "Lan Phương", "Còn 16 ngày (10/11)"]
+                            ["🌷", "Mai Hoa", "Sắp tới"],
+                            ["🏕️", "Tuấn Anh", "Sắp tới"]
                         ].map(([avatar, name, date]) => (
                             <div className="fh-birthday-row" key={name}>
                                 <div className="fh-avatar">{avatar}</div>
@@ -780,63 +1327,45 @@ export default function UserHome({ user: userProp }) {
                         ))}
                     </section>
 
-                    {/* Widget: Gợi ý kết nối thành viên */}
+                    {/* Widget: Bạn bè & Thành viên gia đình thật */}
                     <section className="fh-widget">
                         <div className="fh-widget-heading">
                             <div className="fh-widget-icon bg-indigo-500/20 text-indigo-400">
                                 <Users size={17} />
                             </div>
-                            <h3>Thành viên gia đình</h3>
-                            <button onClick={() => notify("Xem toàn bộ danh bạ gia đình")}>Tất cả →</button>
+                            <h3>Bạn bè & Gia đình</h3>
+                            <button
+                                onClick={() => {
+                                    setActiveNav("Bạn bè & Người thân");
+                                    handleSearchFriends("");
+                                }}
+                            >
+                                Tất cả →
+                            </button>
                         </div>
-                        {friendsData.map((friend) => (
-                            <div className="fh-friend-row" key={friend.id}>
-                                <div className="fh-avatar fh-friend-avatar">
-                                    {friend.avatar}
-                                    {friend.online && <i className="fh-online-dot" />}
-                                </div>
-                                <div className="fh-friend-info">
-                                    <strong>{friend.name}</strong>
-                                    <span>{friend.online ? "Đang hoạt động" : "Thành viên gia đình"}</span>
-                                </div>
-                                <button
-                                    className={`fh-add-friend ${friendRequests.includes(friend.id) ? "sent" : ""}`}
-                                    onClick={() => sendFriendRequest(friend)}
+                        {friends.length === 0 ? (
+                            <p className="text-xs text-slate-400 py-2">
+                                Chưa có bạn bè. Bấm "Tất cả →" để tìm và kết bạn!
+                            </p>
+                        ) : (
+                            friends.slice(0, 6).map((friend) => (
+                                <div
+                                    className="fh-friend-row cursor-pointer"
+                                    key={friend.user_id}
+                                    onClick={() => navigate(`/user/profile/${friend.user_id}`)}
                                 >
-                                    {friendRequests.includes(friend.id) ? (
-                                        <>
-                                            <Check size={12} className="inline mr-1" /> Đã gửi
-                                        </>
-                                    ) : (
-                                        <>
-                                            <UserPlus size={12} className="inline mr-1" /> Kết nối
-                                        </>
-                                    )}
-                                </button>
-                            </div>
-                        ))}
-                    </section>
-
-                    {/* Widget: Nhóm gia đình */}
-                    <section className="fh-widget">
-                        <div className="fh-widget-heading">
-                            <div className="fh-widget-icon bg-violet-500/20 text-violet-400">
-                                <UsersRound size={17} />
-                            </div>
-                            <h3>Nhóm gia đình</h3>
-                            <button onClick={() => notify("Nhóm gia đình nhỏ")}>Chi tiết</button>
-                        </div>
-                        <button
-                            className="fh-family-group"
-                            onClick={() => notify("Mở nhóm: Gia đình nhỏ của chúng ta")}
-                        >
-                            <span className="fh-group-cover">👨‍👩‍👧‍👦</span>
-                            <span className="fh-group-info">
-                                <strong>Gia đình nhỏ của chúng ta</strong>
-                                <small>8 thành viên · Không gian riêng tư</small>
-                            </span>
-                            <ChevronRight size={18} className="fh-group-arrow" />
-                        </button>
+                                    <div className="fh-avatar fh-friend-avatar">
+                                        {(friend.full_name || "U").charAt(0).toUpperCase()}
+                                        <i className="fh-online-dot" />
+                                    </div>
+                                    <div className="fh-friend-info">
+                                        <strong>{friend.full_name}</strong>
+                                        <span>Bạn bè</span>
+                                    </div>
+                                    <span className="text-[11px] text-indigo-400 font-semibold">Hồ sơ</span>
+                                </div>
+                            ))
+                        )}
                     </section>
 
                     <div className="fh-right-footer">
@@ -846,10 +1375,236 @@ export default function UserHome({ user: userProp }) {
                 </aside>
             </div>
 
-            {/* AI Mini Chat Floating Widget */}
-            <MiniChatWidget />
+            {/* MODAL ĐÍNH KÈM HÓA ĐƠN VÀO BÀI VIẾT */}
+            {showReceiptPicker && (
+                <div
+                    onClick={() => setShowReceiptPicker(false)}
+                    className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-lg rounded-3xl bg-slate-900 border border-white/15 p-5 space-y-4 text-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                            <h3 className="font-bold text-base flex items-center gap-2">
+                                <Receipt size={18} className="text-indigo-400" />
+                                Chọn hóa đơn để đính kèm
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setShowReceiptPicker(false)}
+                                className="text-slate-400 hover:text-white cursor-pointer"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
 
-            {/* Notification Toast */}
+                        {transactions.length === 0 ? (
+                            <div className="text-center py-6 space-y-3">
+                                <p className="text-xs text-slate-400">
+                                    Chưa có hóa đơn nào trong SQL Server.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => navigate("/scanner")}
+                                    className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                    Quét hóa đơn ngay
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                                {transactions.map((tx) => (
+                                    <button
+                                        key={tx.TransactionID}
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedTransaction(tx);
+                                            setShowReceiptPicker(false);
+                                            setShowComposer(true);
+                                        }}
+                                        className="w-full text-left p-3 rounded-2xl bg-white/5 hover:bg-indigo-500/20 border border-white/10 flex items-center justify-between gap-3 transition cursor-pointer"
+                                    >
+                                        <div>
+                                            <strong className="block text-sm text-white">{tx.StoreName}</strong>
+                                            <span className="text-xs text-slate-400">
+                                                {tx.Category} • {new Date(tx.TransactionDate).toLocaleDateString("vi-VN")}
+                                            </span>
+                                        </div>
+                                        <strong className="text-sm text-emerald-400 shrink-0">
+                                            {money(tx.TotalAmount)}
+                                        </strong>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL TẠO STORY MỚI */}
+            {showCreateStoryModal && (
+                <div
+                    onClick={() => setShowCreateStoryModal(false)}
+                    className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+                >
+                    <form
+                        onClick={(e) => e.stopPropagation()}
+                        onSubmit={handleCreateStory}
+                        className="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 p-6 space-y-4 text-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between">
+                            <h3 className="font-bold text-base flex items-center gap-2">
+                                <Sparkles size={18} className="text-indigo-400" />
+                                Tạo khoảnh khắc gia đình (24h)
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setShowCreateStoryModal(false)}
+                                className="text-slate-400 hover:text-white cursor-pointer"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <label className="block rounded-2xl border-2 border-dashed border-white/15 p-5 text-center cursor-pointer hover:border-indigo-400/60 transition">
+                            {storyPreview ? (
+                                <img src={storyPreview} alt="Preview story" className="max-h-64 mx-auto rounded-xl object-contain" />
+                            ) : (
+                                <div className="space-y-2 text-slate-400">
+                                    <ImageIcon size={32} className="mx-auto text-indigo-400" />
+                                    <p className="text-xs font-semibold text-white">Bấm để chọn ảnh khoảnh khắc</p>
+                                    <p className="text-[11px]">Hỗ trợ JPG, PNG, WEBP (tối đa 10MB)</p>
+                                </div>
+                            )}
+                            <input type="file" accept="image/*" onChange={handleStoryFileChange} hidden />
+                        </label>
+
+                        <input
+                            type="text"
+                            value={storyCaption}
+                            onChange={(e) => setStoryCaption(e.target.value)}
+                            placeholder="Thêm chú thích ngắn cho khoảnh khắc..."
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/15 text-xs sm:text-sm text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+
+                        <button
+                            type="submit"
+                            disabled={uploadingStory || !storyFile}
+                            className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 font-bold text-sm text-white disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                        >
+                            {uploadingStory ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+                            {uploadingStory ? "Đang tải lên..." : "Đăng khoảnh khắc"}
+                        </button>
+                    </form>
+                </div>
+            )}
+
+            {/* TRÌNH XEM STORY TOÀN MÀN HÌNH (STORY VIEWER) */}
+            {viewerStoryIndex !== null && stories[viewerStoryIndex] && (
+                <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-xl flex flex-col items-center justify-center p-4">
+                    {/* Thanh tiến trình các story */}
+                    <div className="w-full max-w-md flex gap-1.5 mb-3">
+                        {stories.map((st, idx) => (
+                            <div key={st.id} className="flex-1 h-1 bg-white/20 rounded-full overflow-hidden">
+                                <div
+                                    className="h-full bg-white transition-all duration-100"
+                                    style={{
+                                        width:
+                                            idx < viewerStoryIndex
+                                                ? "100%"
+                                                : idx === viewerStoryIndex
+                                                    ? `${storyProgress}%`
+                                                    : "0%"
+                                    }}
+                                />
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Header người đăng story */}
+                    <div className="w-full max-w-md flex items-center justify-between mb-3 text-white">
+                        <div
+                            className="flex items-center gap-2.5 cursor-pointer"
+                            onClick={() => {
+                                const uid = stories[viewerStoryIndex].userId;
+                                setViewerStoryIndex(null);
+                                navigate(`/user/profile/${uid}`);
+                            }}
+                        >
+                            <div className="w-9 h-9 rounded-full bg-indigo-600 flex items-center justify-center font-bold">
+                                {(stories[viewerStoryIndex].name || "U").charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                                <strong className="block text-sm">{stories[viewerStoryIndex].name}</strong>
+                                <span className="text-[11px] text-slate-400">
+                                    {new Date(stories[viewerStoryIndex].createdAt).toLocaleString("vi-VN")}
+                                </span>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setViewerStoryIndex(null)}
+                            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                            aria-label="Đóng story"
+                        >
+                            <X size={18} />
+                        </button>
+                    </div>
+
+                    {/* Ảnh Story + nút qua lại trái/phải */}
+                    <div className="relative w-full max-w-md h-[70vh] rounded-3xl overflow-hidden bg-slate-900 border border-white/10 flex items-center justify-center">
+                        <img
+                            src={resolveMediaUrl(stories[viewerStoryIndex].mediaUrl)}
+                            alt={stories[viewerStoryIndex].caption || "Khoảnh khắc gia đình"}
+                            className="w-full h-full object-contain"
+                        />
+
+                        {stories[viewerStoryIndex].caption && (
+                            <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/80 to-transparent text-center text-sm text-white">
+                                {stories[viewerStoryIndex].caption}
+                            </div>
+                        )}
+
+                        {viewerStoryIndex > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setViewerStoryIndex((i) => i - 1)}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                                aria-label="Story trước"
+                            >
+                                <ChevronLeft size={20} />
+                            </button>
+                        )}
+                        {viewerStoryIndex < stories.length - 1 && (
+                            <button
+                                type="button"
+                                onClick={() => setViewerStoryIndex((i) => i + 1)}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                                aria-label="Story tiếp theo"
+                            >
+                                <ChevronRight size={20} />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            <MiniChatWidget groupId={activeGroupId} />
+
+            {isMapOpen && (
+                <Suspense fallback={null}>
+                    <GoogleMapExplorer
+                        isOpen={isMapOpen}
+                        onClose={() => setIsMapOpen(false)}
+                        mode="preview"
+                        groupId={activeGroupId}
+                        userId={myUserId}
+                    />
+                </Suspense>
+            )}
+
             {notice && (
                 <div className="fh-toast" role="status">
                     <Sparkles size={16} className="text-amber-400 shrink-0" />
